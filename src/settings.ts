@@ -1,5 +1,5 @@
-import { PluginSettingTab, type SettingDefinitionItem } from 'obsidian';
-import { sponsorsSettingItems } from './license/github-obsidian';
+import { PluginSettingTab, type SettingDefinitionItem, type Setting } from 'obsidian';
+import { sponsorsSettingItems, proNoticeKind, renderProValueCard } from './license/github-obsidian';
 import { DEFAULT_TAG, normalizeTag, parsePresets } from './mochi';
 import { PRO_UI, isPro } from './pro';
 import type PocketMochiExportPlugin from './main';
@@ -65,7 +65,7 @@ export class PocketMochiExportSettingTab extends PluginSettingTab {
 				desc: `One preset on each line: name | tag | output folder | deck name. An empty part uses the setting above or the note name. ${count} preset${count === 1 ? '' : 's'} now.${isPro() ? '' : ' Presets need Pro.'}`,
 				control: { type: 'textarea', key: 'presets', defaultValue: DEFAULT_SETTINGS.presets, placeholder: 'Biology | #bio | Mochi exports/Bio | Biology 101' },
 			},
-			...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
+			{ name: 'Pro catalog value', visible: () => !this.plugin.pro || proNoticeKind(this.plugin.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'pocket-mochi-export', surface: 'settings', detail: PRO_UI.proSummary }); } }, ...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
 			{
 				name: 'Pro features',
 				desc: isPro()
