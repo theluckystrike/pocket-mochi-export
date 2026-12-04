@@ -4,7 +4,7 @@ import { App } from 'obsidian-test-mocks/obsidian';
 import { strFromU8, unzipSync } from 'fflate';
 import PocketMochiExportPlugin, { notesIn } from '../src/main';
 import { buildArchive } from '../src/archive';
-import { archivePath, ednString, parseCards } from '../src/mochi';
+import { archivePath, ednString, joinRelative, mediaName, normalizeTag, noteBasename, parseCards, parsePresets } from '../src/mochi';
 import { previewLines } from '../src/preview';
 import { PRO_UI, SPONSORS, bindPro, isPro, onProChange, resetPro } from '../src/pro';
 import { DEFAULT_SETTINGS, normalizeSettings } from '../src/settings';
@@ -300,5 +300,54 @@ describe('Pro features', () => {
 	it('uses the same GitHub Sponsors values as the reference product', () => {
 		expect(SPONSORS).toEqual({ clientId: 'Ov23lic5UPGPZqhBlBGg', sponsorLogin: 'theluckystrike', minMonthlyUsd: 5, oneTimeUsd: 15, oneTimeMonths: 0, scope: 'read:user' });
 		expect(PRO_UI.priceText).toBe('Sponsor $29 once or $9 a month. When you have paid $29 in total, Pro stays on.');
+	});
+});
+
+describe('defensive edge cases and lifecycle guards', () => {
+	it('handles UTF-8 BOM and CRLF in cards, tags and presets', () => {
+		const bomFront = parseCards('\uFEFF#card Front\r\nBack\r\n---\r\n');
+		expect(bomFront.cards).toHaveLength(1);
+		expect(bomFront.cards[0]!.front).toBe('Front');
+		expect(bomFront.cards[0]!.back).toBe('Back');
+
+		const bomFm = parseCards('\uFEFF---\r\ntags: [card]\r\n---\r\nQ #card\r\nA\r\n---');
+		expect(bomFm.cards).toHaveLength(1);
+		expect(bomFm.cards[0]!.front).toBe('Q');
+
+		expect(normalizeTag('\uFEFF#bio')).toBe('#bio');
+		expect(parsePresets('\uFEFF// comment\r\nBio | #bio | Out\\Bio | Deck\rChem | #chem')).toEqual([
+			{ name: 'Bio', tag: '#bio', folder: 'Out\\Bio', deck: 'Deck' },
+			{ name: 'Chem', tag: '#chem', folder: '', deck: '' },
+		]);
+	});
+
+	it('normalizes Windows backslash paths across archive, media and settings helpers', () => {
+		expect(mediaName('attachments\\sub\\cell photo.png')).toBe('cell-photo.png');
+		expect(noteBasename('Notes\\Bio\\Cell.md')).toBe('Cell');
+		expect(joinRelative('..\\img\\leaf.png', 'Notes\\Bio\\Cell.md')).toBe('Notes/img/leaf.png');
+		expect(archivePath('\\Out\\Mochi\\', 'Bio', () => false)).toBe('Out/Mochi/Bio.mochi');
+		expect(normalizeSettings({ folder: '\\Out\\Mochi\\', presets: '\uFEFFBio | #bio\r\n' })).toEqual({
+			tag: '#card',
+			folder: 'Out/Mochi',
+			presets: 'Bio | #bio\n',
+		});
+	});
+
+	it('handles null and non-string inputs without throwing', () => {
+		expect(normalizeTag(null as unknown as string)).toBe('');
+		expect(parseCards(null as unknown as string).cards).toEqual([]);
+		expect(parsePresets(null as unknown as string)).toEqual([]);
+		expect(ednString(null as unknown as string)).toBe('""');
+		expect(notesIn(null as unknown as TFolder)).toEqual([]);
+	});
+
+	it('aborts export cleanly when unloaded during preview confirmation', async () => {
+		const t = await setup({ 'Bio.md': 'Q #card\nA\n---' });
+		t.plugin.confirm = async () => {
+			t.plugin.onunload();
+			return true;
+		};
+		expect(await t.plugin.exportNote(t.file('Bio.md'))).toBeNull();
+		expect(t.app.vault.getAbstractFileByPath('Mochi exports/Bio.mochi')).toBeNull();
 	});
 });

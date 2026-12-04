@@ -26,11 +26,11 @@ export const DEFAULT_SETTINGS: PocketMochiExportSettings = {
 export function normalizeSettings(saved: Partial<PocketMochiExportSettings> | null | undefined): PocketMochiExportSettings {
 	const s = saved ?? {};
 	const tag = typeof s.tag === 'string' ? normalizeTag(s.tag) : '';
-	const folder = typeof s.folder === 'string' ? s.folder.trim().replace(/^\/+|\/+$/g, '') : '';
+	const folder = typeof s.folder === 'string' ? s.folder.replace(/^\uFEFF/, '').replace(/\\/g, '/').trim().replace(/^\/+|\/+$/g, '') : '';
 	return {
 		tag: tag || DEFAULT_SETTINGS.tag,
 		folder: folder || DEFAULT_SETTINGS.folder,
-		presets: typeof s.presets === 'string' ? s.presets : DEFAULT_SETTINGS.presets,
+		presets: typeof s.presets === 'string' ? s.presets.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n') : DEFAULT_SETTINGS.presets,
 	};
 }
 

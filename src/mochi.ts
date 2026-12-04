@@ -24,7 +24,8 @@ export const DEFAULT_TAG = '#card';
 
 /** "#card", "card" or " #Card " give "#card". An empty or bad tag gives "". */
 export function normalizeTag(tag: string): string {
-	const t = tag.trim().replace(/^#+/, '');
+	if (typeof tag !== 'string') return '';
+	const t = tag.replace(/^\uFEFF/, '').trim().replace(/^#+/, '');
 	if (!t || /[\s#]/.test(t)) return '';
 	return `#${t}`;
 }
@@ -62,7 +63,8 @@ export function parseCards(text: string, tag: string = DEFAULT_TAG): ParseResult
 		warnings.push('The card tag is empty');
 		return { cards, warnings };
 	}
-	const lines = text.replace(/\r\n?/g, '\n').split('\n');
+	if (typeof text !== 'string') return { cards, warnings };
+	const lines = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
 	let i = 0;
 	if (lines[0]?.trim() === '---') {
 		const close = lines.findIndex((l, k) => k > 0 && /^(---|\.\.\.)\s*$/.test(l));
@@ -102,6 +104,7 @@ export function parseCards(text: string, tag: string = DEFAULT_TAG): ParseResult
 
 /** Text for an EDN string literal, with quotes. Escapes " and \ and control characters; keeps Unicode. */
 export function ednString(s: string): string {
+	if (typeof s !== 'string') return '""';
 	let out = '"';
 	for (const ch of s) {
 		if (ch === '"') out += '\\"';
@@ -139,13 +142,15 @@ export function cardContent(front: string, back: string): string {
 }
 
 function extOf(p: string): string {
-	const base = p.slice(p.lastIndexOf('/') + 1);
+	const base = baseOf(p);
 	const dot = base.lastIndexOf('.');
 	return dot > 0 ? base.slice(dot + 1).toLowerCase() : '';
 }
 
 function baseOf(p: string): string {
-	return p.slice(p.lastIndexOf('/') + 1);
+	if (typeof p !== 'string') return '';
+	const norm = p.replace(/\\/g, '/');
+	return norm.slice(norm.lastIndexOf('/') + 1);
 }
 
 /** A file name for the archive root: the base name, with spaces and Markdown link characters as "-". */
@@ -196,9 +201,12 @@ function decodeLink(raw: string): string {
 
 /** "../a/b.png" from "Notes/Bio.md" gives "a/b.png". Links that do not start with ./ or ../ stay as they are. */
 export function joinRelative(link: string, sourcePath: string): string {
-	if (!/^\.\.?\//.test(link)) return link;
-	const parts = sourcePath.split('/').slice(0, -1);
-	for (const seg of link.split('/')) {
+	if (typeof link !== 'string') return '';
+	const normLink = link.replace(/\\/g, '/');
+	if (!/^\.\.?\//.test(normLink)) return normLink;
+	const normSource = typeof sourcePath === 'string' ? sourcePath.replace(/\\/g, '/') : '';
+	const parts = normSource.split('/').slice(0, -1);
+	for (const seg of normLink.split('/')) {
 		if (seg === '..') parts.pop();
 		else if (seg !== '.' && seg !== '') parts.push(seg);
 	}
@@ -210,6 +218,7 @@ export function joinRelative(link: string, sourcePath: string): string {
  * the resolver cannot find stays as text and goes on the missing list. Other embeds and web URLs stay as text.
  */
 export function rewriteEmbeds(text: string, sourcePath: string, resolve: Resolver, table: MediaTable): string {
+	if (typeof text !== 'string') return '';
 	const swap = (whole: string, linkpath: string): string => {
 		// Web URLs, data URIs and links that this function wrote already (@media/) stay as they are.
 		if (!linkpath || /^[a-z][a-z0-9+.-]*:/i.test(linkpath) || linkpath.startsWith('@media/')) return whole;
@@ -301,8 +310,9 @@ export function planExport(notes: NoteInput[], resolve: Resolver, opts: PlanOpti
 
 /** "Bio.mochi" when free, else "Bio 1.mochi", "Bio 2.mochi" and so on. A leading dot is removed: Obsidian hides dot files. */
 export function archivePath(folder: string, name: string, exists: (path: string) => boolean): string {
-	const dir = folder.replace(/^\/+|\/+$/g, '');
-	const safe = name.replace(/[\\/:*?"<>|#^[\]]+/g, '-').trim().replace(/^\.+/, '').trim() || 'Mochi export';
+	const dir = typeof folder === 'string' ? folder.replace(/\\/g, '/').trim().replace(/^\/+|\/+$/g, '') : '';
+	const rawName = typeof name === 'string' ? name.replace(/^\uFEFF/, '') : '';
+	const safe = rawName.replace(/[\\/:*?"<>|#^[\]]+/g, '-').trim().replace(/^\.+/, '').trim() || 'Mochi export';
 	const at = (n: number) => `${dir ? `${dir}/` : ''}${safe}${n ? ` ${n}` : ''}.mochi`;
 	for (let n = 0; ; n++) if (!exists(at(n))) return at(n);
 }
@@ -320,7 +330,8 @@ export interface Preset {
  */
 export function parsePresets(text: string): Preset[] {
 	const out: Preset[] = [];
-	for (const raw of text.split(/\r?\n/)) {
+	if (typeof text !== 'string') return out;
+	for (const raw of text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/)) {
 		const parts = raw.split('|').map((p) => p.trim());
 		const name = parts[0] ?? '';
 		if (!name || name.startsWith('//')) continue;

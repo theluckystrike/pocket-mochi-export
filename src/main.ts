@@ -26,8 +26,10 @@ export interface ExportRequest {
 
 /** The Markdown files in a folder and its subfolders, sorted by path. */
 export function notesIn(folder: TFolder): TFile[] {
+	if (!folder || !Array.isArray(folder.children)) return [];
 	const out: TFile[] = [];
 	const walk = (f: TFolder) => {
+		if (!Array.isArray(f.children)) return;
 		for (const c of f.children) {
 			if (c instanceof TFolder) walk(c);
 			else if (c instanceof TFile && c.extension === 'md') out.push(c);
@@ -70,13 +72,16 @@ export default class PocketMochiExportPlugin extends Plugin {
 	/** GitHub Sponsors Pro state. Created in onload; null before that. */
 	pro: SponsorsManager | null = null;
 	private settingTab: PocketMochiExportSettingTab | null = null;
+	private unloaded = false;
 	/** Shows the preview and gives the answer. The end-to-end test and the screenshots use the real modal. */
 	confirm: (plan: ExportPlan, target: string) => Promise<boolean> = (plan, target) => confirmExport(this.app, plan, target);
 
 	async onload(): Promise<void> {
+		this.unloaded = false;
 		// First: "What's new" reads its state before the settings load (packages/hello). It does not wait.
 		setupHello(this, WHATS_NEW);
 		await this.loadSettings();
+		if (this.unloaded) return;
 		// No request here: a request needs a GitHub sign in first (Settings, Pro, Sign in with GitHub).
 		const pro = createGitHubSponsors(this.app, this.manifest.id, SPONSORS, this);
 		pro.init();
@@ -134,7 +139,10 @@ export default class PocketMochiExportPlugin extends Plugin {
 	}
 
 	onunload(): void {
+		this.unloaded = true;
 		resetPro();
+		this.settingTab = null;
+		this.pro = null;
 	}
 
 	async loadSettings(): Promise<void> {
@@ -196,7 +204,7 @@ export default class PocketMochiExportPlugin extends Plugin {
 			return Promise.resolve(null);
 		}
 		const tag = normalizeTag(preset.tag) || this.settings.tag;
-		const folder = preset.folder.trim().replace(/^\/+|\/+$/g, '') || this.settings.folder;
+		const folder = preset.folder.replace(/\\/g, '/').trim().replace(/^\/+|\/+$/g, '') || this.settings.folder;
 		const deck = preset.deck.trim();
 		return this.runExport({ notes: [file], tag, folder, deck, archiveName: deck || file.basename });
 	}
@@ -225,8 +233,10 @@ export default class PocketMochiExportPlugin extends Plugin {
 
 	/** Reads the notes, shows the preview, then writes the .mochi file. Gives its vault path, or null. */
 	async runExport(req: ExportRequest): Promise<string | null> {
+		if (this.unloaded) return null;
 		try {
 			const notes = await Promise.all(req.notes.map(async (f, i) => ({ path: f.path, text: await this.app.vault.read(f), deck: i === 0 && req.notes.length === 1 ? req.deck : undefined })));
+			if (this.unloaded) return null;
 			const resolve = (link: string, source: string) => this.app.metadataCache.getFirstLinkpathDest(link, source)?.path ?? null;
 			const plan = planExport(notes, resolve, { tag: req.tag, mode: req.mode, parentName: req.parentName });
 			if (plan.cardCount === 0) {
@@ -235,7 +245,7 @@ export default class PocketMochiExportPlugin extends Plugin {
 			}
 			const exists = (p: string) => this.pathTaken(normalizePath(p));
 			let target = normalizePath(archivePath(req.folder, req.archiveName, exists));
-			if (!(await this.confirm(plan, target))) return null;
+			if (!(await this.confirm(plan, target)) || this.unloaded) return null;
 			// A file with this name can appear while the preview is open (for example a second export).
 			if (exists(target)) target = normalizePath(archivePath(req.folder, req.archiveName, exists));
 			const media: { name: string; data: Uint8Array }[] = [];
@@ -243,6 +253,7 @@ export default class PocketMochiExportPlugin extends Plugin {
 				const f = this.app.vault.getFileByPath(m.path);
 				if (f) media.push({ name: m.name, data: new Uint8Array(await this.app.vault.readBinary(f)) });
 			}
+			if (this.unloaded) return null;
 			const bytes = buildArchive(plan.edn, media);
 			const dir = target.includes('/') ? target.slice(0, target.lastIndexOf('/')) : '';
 			if (dir && this.app.vault.getAbstractFileByPath(dir) === null) await this.app.vault.createFolder(dir);
