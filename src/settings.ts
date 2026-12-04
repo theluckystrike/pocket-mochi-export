@@ -65,7 +65,24 @@ export class PocketMochiExportSettingTab extends PluginSettingTab {
 				desc: `One preset on each line: name | tag | output folder | deck name. An empty part uses the setting above or the note name. ${count} preset${count === 1 ? '' : 's'} now.${isPro() ? '' : ' Presets need Pro.'}`,
 				control: { type: 'textarea', key: 'presets', defaultValue: DEFAULT_SETTINGS.presets, placeholder: 'Biology | #bio | Mochi exports/Bio | Biology 101' },
 			},
-			{ name: 'Pro catalog value', visible: () => !this.plugin.pro || proNoticeKind(this.plugin.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'pocket-mochi-export', surface: 'settings', detail: PRO_UI.proSummary }); } }, ...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
+			{
+				name: 'Pro catalog value',
+				visible: () => !this.plugin.pro || proNoticeKind(this.plugin.pro) === 'pitch',
+				render: (setting: Setting) => {
+					setting.settingEl.empty();
+					renderProValueCard(setting.settingEl, {
+						pluginId: 'pocket-mochi-export',
+						surface: 'settings',
+						detail: PRO_UI.proSummary,
+						proFeatures: [
+							'Export an entire folder with one Mochi deck per note',
+							'Export a folder into one parent deck with nested sub-decks',
+							'Save named presets for card tags, output folders, and deck names',
+						],
+					});
+				},
+			},
+			...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
 			{
 				name: 'Pro features',
 				desc: isPro()
